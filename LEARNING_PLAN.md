@@ -20,7 +20,7 @@ Không phải "làm xong project". Mục tiêu là người học **giải thíc
 ### 1.3 Cách giải thích (bắt buộc theo)
 1. **Đi từ sự cố/vấn đề trước, khái niệm sau.** Ví dụ: "ghi DB xong nhưng publish Kafka lỗi, chuyện gì xảy ra?" rồi mới giới thiệu Outbox.
 2. **Đi theo hành trình của một message/request**: nó bắt đầu ở đâu, đi qua trạm nào, ở mỗi trạm có thể hỏng thế nào. Có thể vẽ sơ đồ ASCII.
-3. **Dùng ví dụ đời thường ngắn** (quán trà sữa, sổ ghi chép, bạn chạy bàn...) rồi quay lại code thật.
+3. **Dùng ví dụ đời thường ngắn rồi đi thẳng xuống bản chất kỹ thuật thật:** Có thể mở đầu bằng ví dụ đời thường (quán trà sữa, sổ ghi chép...) để dễ nhớ nhanh, nhưng **bắt buộc phải giải thích ngay bản chất kỹ thuật bên dưới** theo tài liệu chính thức (OS/Kernel, `namespaces`/`cgroups`, UnionFS, giao thức mạng, engine DB, cấu trúc bộ nhớ/đĩa...) và câu chốt ngắn đúng thuật ngữ chuẩn để trả lời phỏng vấn Senior — không dừng ở mức ẩn dụ bề mặt.
 4. **Nói thẳng đánh đổi.** Không có công nghệ nào "tốt hơn" tuyệt đối; luôn nêu khi nào dùng, khi nào không.
 5. **Mỗi khái niệm trả lời đủ 6 câu hỏi:**
    1. Nó giải quyết vấn đề gì? Không có nó thì đau chỗ nào?
@@ -50,12 +50,12 @@ Không phải "làm xong project". Mục tiêu là người học **giải thíc
 4. Người học code (45-60 phút), AI hướng dẫn và review.
 5. Bài phá hệ thống (15 phút), người học ghi lại: chuyện gì xảy ra, vì sao, sửa thế nào.
 6. Người học tự giải thích lại + ghi 3 câu hỏi phỏng vấn (10 phút).
-7. Cập nhật `PROGRESS.md` (tick checklist, ghi "chỗ chưa hiểu").
+7. Cập nhật `PROGRESS.md` (tick checklist, ghi "chỗ chưa hiểu") và note lại lý thuyết + bản chất kỹ thuật của buổi học vào thư mục `NOTES/` (ví dụ `NOTES/week-02-...md`).
 
 ### 1.7 File trong repo
 - `LEARNING_PLAN.md`: file này.
 - `PROGRESS.md`: checklist tiến độ + "chỗ chưa hiểu" + nhật ký ngắn mỗi buổi.
-- `NOTES/`: ghi chú theo chủ đề (người học tự viết).
+- `NOTES/`: ghi chú lý thuyết & bản chất kỹ thuật theo từng tuần/chủ đề (cập nhật sau mỗi buổi học để ôn lại).
 - `INTERVIEW_QA.md`: câu hỏi phỏng vấn + câu trả lời của người học, AI chấm và góp ý.
 - `docs/decisions/`: ADR ngắn (1 trang) cho mỗi quyết định kỹ thuật lớn.
 
