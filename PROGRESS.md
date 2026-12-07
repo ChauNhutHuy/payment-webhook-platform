@@ -1,6 +1,6 @@
 # Tiến độ học tập PayFlow
 
-## Tuần hiện tại: Tuần 4 — Unit test (Vừa hoàn thành Tuần 3)
+## Tuần hiện tại: Tuần 5 — Integration test với Testcontainers (Vừa hoàn thành Tuần 4)
 
 ## Checklist Tuần 0
 - [ ] Xác định bài toán thực tế & ngành mục tiêu (ghi chép vào `docs/discovery.md`). *(Đã chọn: Sân cầu lông; hiện `docs/discovery.md` đang là bản mẫu Digital Goods từ remote)*
@@ -35,6 +35,13 @@
 - [x] Gắn Badge CI trong `README.md`.
 - [x] Bài phá hệ thống CI: chặn `git push` trực tiếp lên `main` (`GH013`), làm fail unit test (skip job `docker`), làm hỏng `Dockerfile`.
 
+## Checklist Tuần 4
+- [x] Domain: `Order.ApplyPayment(...)` (đủ/thiếu/thừa tiền, hết hạn, thanh toán lặp) + `OrderCodeParser`.
+- [x] Application: `ProcessBankTransactionHandler` + `IOrderRepository`.
+- [x] Unit test với xUnit (`Fact`, `Theory`, `InlineData`), `Shouldly`, `NSubstitute` (22 tests xanh, ~350ms).
+- [x] Coverlet đo coverage (`Domain` 84.9%, `Application` 80.9%), tích hợp `--collect:"XPlat Code Coverage"` và siết `permissions: contents: read` trong CI.
+- [x] Chốt 3 câu hỏi phỏng vấn Tuần 4 trong `IV_QA.md` và ghi note vào `NOTES/week-04-unit-testing.md`.
+
 ## Chỗ chưa hiểu (hỏi lại buổi sau)
 *(Chưa có)*
 
@@ -44,3 +51,4 @@
 - **29/11/2026**: Buổi 2A — Ôn tập bản chất Docker dưới OS (`namespaces`, `cgroups`, UnionFS/overlay2) và lưu vào `NOTES/week-01-docker-internals.md`; hiểu cơ chế `user-defined bridge network`, Linux Bridge, `veth`, Embedded DNS `127.0.0.11`; tạo `.env`, `.env.example`, `docker-compose.yml` chạy `api` + `sqlserver` + `mongodb` + `redis` (`Healthy`, `/health` trả `200`). Bắt đầu lý thuyết Chặng 2B (Kafka).
 - **06/12/2026**: Buổi 2B — Hoàn thành Tuần 2: hiểu sâu hành trình 1 message trong Kafka (Producer hash/batch/acks/idempotence, Broker append-only log/ISR/Page Cache, Consumer Group/Offset/Rebalance/session.timeout.ms); thêm Kafka KRaft + Kafka UI vào `docker-compose.yml`; code `labs/KafkaLab` (`Confluent.Kafka`) và chạy đủ bài phá hệ thống + benchmark 1 triệu message (`1P` 34k msg/s p99 4.8s → `3P` 40.5k msg/s p99 489ms → tuned 63.6k msg/s p50 6ms); chốt 6 câu hỏi phỏng vấn Tuần 0 & Tuần 2 trong `INTERVIEW_QA.md` và lưu ghi chú vào `NOTES/week-02-compose-and-kafka.md`.
 - **07/12/2026**: Buổi 3 — Hoàn thành Tuần 3 (Git Flow & CI/CD với GitHub Actions): ôn tập & chốt bản chất Docker Compose/Kafka; chạy & verify `.github/workflows/ci.yml` (Cache NuGet hit ~38s, build & push Docker image lên GHCR); bật Branch Protection Ruleset `protect-main`; thực hiện bài phá hệ thống CI (`GH013` chặn push thẳng `main`, fail unit test, hỏng `Dockerfile`); gắn Badge CI vào `README.md` và lưu ghi chú vào `NOTES/week-03-gitflow-and-cicd.md`.
+- **07/12/2026**: Buổi 4 — Hoàn thành Tuần 4 (Unit Test & Kiến trúc dễ kiểm thử): nắm rõ Rich Domain Model, Functional Core / Imperative Shell, Code Coverage vs Mutation Testing, ranh giới Mocking (`NSubstitute` + `Shouldly`), và bẫy `DateTime.UtcNow` / thứ tự State Machine trong thanh toán; dựng 22 Unit Test (`Domain` 84.9%, `Application` 80.9%), tích hợp Coverlet + hardening `permissions` vào CI, lưu Q&A vào `IV_QA.md` và ghi chú vào `NOTES/week-04-unit-testing.md`.

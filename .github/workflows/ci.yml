@@ -10,6 +10,9 @@ env:
   DOTNET_VERSION: '10.0.x'
   SOLUTION_FILE: 'PayFlow.slnx'
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -37,8 +40,8 @@ jobs:
       - name: Build solution
         run: dotnet build ${{ env.SOLUTION_FILE }} --no-restore -c Release
 
-      - name: Run tests
-        run: dotnet test ${{ env.SOLUTION_FILE }} --no-build -c Release
+      - name: Run tests with coverage
+        run: dotnet test ${{ env.SOLUTION_FILE }} --no-build -c Release --collect:"XPlat Code Coverage"
 
   docker:
     runs-on: ubuntu-latest
