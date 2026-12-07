@@ -1,4 +1,4 @@
-﻿namespace PayFlow.Domain.Tests;
+namespace PayFlow.Domain.Tests;
 
 public class UnitTest1
 {
