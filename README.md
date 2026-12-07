@@ -1,5 +1,7 @@
 # PayFlow — Payment Webhook Platform
 
+[![PayFlow CI](https://github.com/ChauNhutHuy/payment-webhook-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ChauNhutHuy/payment-webhook-platform/actions/workflows/ci.yml)
+
 Hệ thống xử lý webhook thanh toán tự động (SePay / VietQR) cho doanh nghiệp vừa và nhỏ, đối soát đơn hàng, phát sự kiện và gửi thông báo.
 
 ## 🚀 Công nghệ sử dụng
