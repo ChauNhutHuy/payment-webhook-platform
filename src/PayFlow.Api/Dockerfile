@@ -6,7 +6,7 @@ WORKDIR /src
 COPY src/PayFlow.Domain/PayFlow.Domain.csproj src/PayFlow.Domain/
 COPY src/PayFlow.Application/PayFlow.Application.csproj src/PayFlow.Application/
 COPY src/PayFlow.Infrastructure/PayFlow.Infrastructure.csproj src/PayFlow.Infrastructure/
-COPY src/PayFlow.Api/PayFlow.Api.csproj src/PayFlow.Api/
+COPY src/PayFlow.Api/PayFlow.Api.WRONG.csproj src/PayFlow.Api/
 
 RUN dotnet restore src/PayFlow.Api/PayFlow.Api.csproj
 
