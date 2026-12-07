@@ -69,3 +69,40 @@ dữ liệu có thể mất hoặc trùng lập message xử lý 2 ,3 lần
     1. **Commit TRƯỚC khi xử lý (*At-most-once*):** Vừa commit offset xong thì app crash trước khi xử lý → bật lại sẽ bỏ qua message đó → **MẤT dữ liệu**.
     2. **Commit SAU khi xử lý (*At-least-once*):** Xử lý xong (vd đã gửi Zalo) nhưng app crash trước khi kịp commit → bật lại đọc lại đúng offset đó → **TRÙNG lặp**.
   - **Cơ chế bắt buộc đi kèm khi commit SAU:** Consumer phải được thiết kế **Idempotent** (lưu bảng `ProcessedMessage(ConsumerName, MessageId)` với PK/UNIQUE trong DB, hoặc kiểm tra trạng thái nghiệp vụ trước khi thực thi) để có đọc lại 2–3 lần thì kết quả nghiệp vụ vẫn chỉ xảy ra đúng 1 lần.
+
+---
+
+## Tuần 3: Git Flow & CI/CD với GitHub Actions
+
+### Câu 1: CI khác CD ở đâu? (Phân biệt Continuous Delivery vs Continuous Deployment)
+- **Trả lời của bạn**:
+CI tự động tích hợp quy trình kiểm tra PR có lỗi không, CD tự động deploy lên production
+- **AI Góp ý**:
+  - **Điểm đúng:** Phân biệt đúng ranh giới giữa CI (tích hợp & kiểm tra code) và CD (phát hành/deploy).
+  - **Bổ sung chuẩn kỹ thuật (tách rõ 2 mức của CD):**
+    - **CI (Continuous Integration):** Tự động `restore` → `build` → `test` → `docker build` mỗi khi có commit/PR trên môi trường sạch (ephemeral runner) để phát hiện lỗi sớm.
+    - **Continuous Delivery:** Tự động đóng gói artifact đạt chuẩn (ví dụ đẩy Docker image lên GHCR) ở trạng thái **sẵn sàng deploy bất kỳ lúc nào**, nhưng bước đẩy lên production vẫn có bước duyệt thủ công.
+    - **Continuous Deployment:** Tự động deploy thẳng lên production ngay khi pipeline xanh, không cần bấm tay.
+
+---
+
+### Câu 2: Vì sao không để secret dạng thô trong YAML? Trong PayFlow ta login & push lên GHCR an toàn bằng cách nào?
+- **Trả lời của bạn**:
+nó tự động tạo secret key để push lên
+- **AI Góp ý**:
+  - **Điểm đúng:** Đúng cơ chế GitHub tự sinh token tạm cho job.
+  - **Bổ sung đầy đủ 2 vế:**
+    1. **Vì sao cấm ghi secret thô trong YAML/code:** Git lưu toàn bộ lịch sử commit mãi mãi — kể cả có xóa ở commit sau thì secret vẫn nằm trong `git log` (và bot scan GitHub chỉ mất vài giây để lấy key nếu repo public).
+    2. **Cách PayFlow làm chuẩn:** Dùng `${{ secrets.GITHUB_TOKEN }}` — một **JWT ngắn hạn tự sinh theo từng job** và tự hủy khi job kết thúc, đồng thời siết quyền tối thiểu bằng block `permissions: contents: read, packages: write` (Principle of Least Privilege). Với secret ngoài (connection string, API key), lưu trong **GitHub Actions Secrets** (mã hóa ở server và tự mask khỏi log).
+
+---
+
+### Câu 3: Khi nào nên dùng cache trong CI (như NuGet), và khi nào cache gây lỗi khó hiểu hoặc phản tác dụng?
+- **Trả lời của bạn**:
+cache những phần ít thay đổi như nguyên cái NuGet; vế sau chưa rõ
+- **AI Góp ý**:
+  - **Điểm đúng:** Nắm đúng nguyên tắc vàng — chỉ cache **dependency ít thay đổi nhưng tốn thời gian tải** (`~/.nuget/packages`, Docker build layers).
+  - **3 trường hợp cache gây lỗi khó hiểu hoặc phản tác dụng:**
+    1. **Cache key đặt quá lỏng (Stale Cache):** Không hash theo `**/*.csproj` hoặc `packages.lock.json` → đổi/nâng cấp thư viện nhưng CI vẫn lôi cache cũ ra dùng, gây lỗi version mismatch khó debug.
+    2. **Cache thư mục build output (`bin/`, `obj/`):** Dễ dính file `.dll` cũ còn sót lại giữa các nhánh, phá vỡ tính sạch (clean build) của CI.
+    3. **Cache quá to hoặc thay đổi liên tục:** Thời gian nén/tải cache từ GitHub Cache storage còn lâu hơn tự `dotnet restore` mới, đồng thời nhanh chạm quota 10 GB/repo.
