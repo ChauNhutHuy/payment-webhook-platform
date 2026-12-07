@@ -106,3 +106,39 @@ cache những phần ít thay đổi như nguyên cái NuGet; vế sau chưa rõ
     1. **Cache key đặt quá lỏng (Stale Cache):** Không hash theo `**/*.csproj` hoặc `packages.lock.json` → đổi/nâng cấp thư viện nhưng CI vẫn lôi cache cũ ra dùng, gây lỗi version mismatch khó debug.
     2. **Cache thư mục build output (`bin/`, `obj/`):** Dễ dính file `.dll` cũ còn sót lại giữa các nhánh, phá vỡ tính sạch (clean build) của CI.
     3. **Cache quá to hoặc thay đổi liên tục:** Thời gian nén/tải cache từ GitHub Cache storage còn lâu hơn tự `dotnet restore` mới, đồng thời nhanh chạm quota 10 GB/repo.
+
+
+---
+
+## Tuần 4: Unit Test & Kiến trúc dễ kiểm thử
+
+### Câu 1: Code Coverage là gì? Vì sao đạt 95% Coverage vẫn lọt bug lên Production, và tiêu chí thật sự của một Unit Test tốt?
+- **Trả lời của bạn**:
+Code Coverage là gì; nghĩ test tốt là nghĩ ra được tất cả các case để test qua.
+- **AI Góp ý**:
+  - **Bản chất Code Coverage:** Là tỷ lệ % dòng code (Line Coverage) hoặc nhánh rẽ `if/else` (Branch Coverage) đã từng được CPU **chạy qua** trong lúc chạy test (đo bằng Coverlet).
+  - **Vì sao 95% Coverage vẫn lọt bug:** Coverage chỉ đo *"code có chạy qua không"*, **không đo kết quả có đúng không**. Nếu test gọi hàm nhưng Assert hời hợt (chỉ check `!= null`, không check trạng thái `OrderStatus` hay `PaidAmount`) hoặc thiếu test điểm biên (`paidAt == ExpiresAt`), coverage vẫn cao ngất nhưng bug vẫn lọt.
+  - **Tiêu chí Unit Test tốt (chuẩn Senior):** Phủ đúng các ca nghiệp vụ + điểm biên, Assert chặt trạng thái đầu ra, không gắn chặt vào chi tiết cài đặt bên trong, và **vượt qua Mutation Testing** (cố tình đảo 1 điều kiện trong code thì ít nhất 1 test phải đỏ).
+
+---
+
+### Câu 2: Khi nào Mock làm Unit Test trở nên vô nghĩa hoặc thành gánh nặng? Nêu ví dụ KHÔNG nên mock trong Clean Architecture .NET.
+- **Trả lời của bạn**:
+Khi trường hợp gọi qua bên thứ 3.
+- **AI Góp ý**:
+  - **Cần đảo lại cho đúng ranh giới:** Gọi **bên thứ 3 / I/O** (SePay API, Zalo API, `IOrderRepository`) chính là chỗ **NÊN mock** trong Unit Test để test chạy nhanh, không phụ thuộc mạng/dịch vụ ngoài.
+  - **Những chỗ KHÔNG NÊN mock (làm test vô nghĩa hoặc thành gánh nặng):**
+    1. **EF Core `DbContext` / `DbSet`:** Mock rất phức tạp và không bao giờ test được SQL sinh ra, constraint `UNIQUE`, transaction hay concurrency → phải dùng **Integration Test + DB thật (Testcontainers)** ở Tuần 5.
+    2. **Domain Entity / logic thuần túy (`Order`, `OrderCodeParser`):** Dùng object thật luôn; mock cả Domain thì test không còn kiểm chứng logic nào cả.
+    3. **Over-mocking (verify quá sâu từng lời gọi nội bộ):** Cứ refactor code (đổi cách viết nhưng kết quả vẫn đúng) là test đỏ hàng loạt → team chán và xóa test.
+
+---
+
+### Câu 3: Review PR `Order.ApplyPayment` — Rủi ro thực tế khi gọi thẳng `DateTime.UtcNow` trong Domain và đảo `Expired` lên trước `AlreadyPaid`?
+- **Trả lời của bạn**:
+Thứ nhất không gọi thẳng ở domain mà phải ở tầng service.
+- **AI Góp ý**:
+  - **Điểm đúng:** Đúng nguyên tắc tách biệt — Domain không tự gọi đồng hồ hệ thống mà nhận thời điểm từ tầng Application/Service (`TransactionDate` từ webhook hoặc `TimeProvider`).
+  - **2 sự cố hệ thống thật cần chỉ rõ khi review PR:**
+    1. **Gọi cứng `DateTime.UtcNow` trong Domain:** Khách chuyển tiền trước hạn nhưng webhook SePay đến trễ vài giây (hoặc Reconciler chạy bù) → hệ thống **báo oan đơn hết hạn** dù khách trả đúng hạn! Ngoài ra còn gây **Flaky Test** vì không test được mốc biên `paidAt == ExpiresAt`.
+    2. **Đảo `Expired` lên trước `AlreadyPaid`:** Đơn đã `Paid` đúng hạn, sau giờ hết hạn webhook bị gửi lặp (retry) lần 2 → hệ thống thấy `paidAt > ExpiresAt` liền **ghi đè đơn đã thanh toán thành `Expired`**, làm hỏng dữ liệu tài chính.
