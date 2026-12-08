@@ -69,3 +69,45 @@ dữ liệu có thể mất hoặc trùng lập message xử lý 2 ,3 lần
     1. **Commit TRƯỚC khi xử lý (*At-most-once*):** Vừa commit offset xong thì app crash trước khi xử lý → bật lại sẽ bỏ qua message đó → **MẤT dữ liệu**.
     2. **Commit SAU khi xử lý (*At-least-once*):** Xử lý xong (vd đã gửi Zalo) nhưng app crash trước khi kịp commit → bật lại đọc lại đúng offset đó → **TRÙNG lặp**.
   - **Cơ chế bắt buộc đi kèm khi commit SAU:** Consumer phải được thiết kế **Idempotent** (lưu bảng `ProcessedMessage(ConsumerName, MessageId)` với PK/UNIQUE trong DB, hoặc kiểm tra trạng thái nghiệp vụ trước khi thực thi) để có đọc lại 2–3 lần thì kết quả nghiệp vụ vẫn chỉ xảy ra đúng 1 lần.
+
+---
+
+## Tuần 3: Git Flow & CI/CD với GitHub Actions
+
+### Câu 1: CI khác CD ở đâu? Trong `ci.yml` hiện tại của PayFlow đã có phần nào rồi, còn thiếu phần nào?
+- **Trả lời của bạn**:
+CI là mỗi lần đẩy code lên repo thì nó sẽ tự build biên dịch và kiểm tra để sớm phát hiện lỗi còn Cd dùng để đống gói image chuẩn bị ra môi trường production
+- **AI Góp ý**:
+  - **Điểm đúng:** Nắm chuẩn bản chất **CI (Continuous Integration)** (tự động build, test mỗi khi đẩy code/mở PR để phát hiện lỗi sớm) và bước đóng gói artifact/image chuẩn bị lên production.
+  - **Bổ sung để phân biệt rõ 2 chữ CD (rất hay bị hỏi ở vòng Senior):**
+    - **Continuous Delivery (CD kiểu 1):** Code qua CI → tự động đóng gói (build & push Docker image lên GHCR với tag `sha-...`/`latest`) → **sẵn sàng deploy bất cứ lúc nào**, nhưng bước bấm deploy lên Production vẫn có **người duyệt/kích hoạt thủ công**.
+    - **Continuous Deployment (CD kiểu 2):** Mọi commit pass toàn bộ pipeline sẽ **tự động deploy thẳng lên Production** (kèm health check & rollback tự động) không cần can thiệp thủ công.
+  - **Đối chiếu vào `ci.yml` của PayFlow:** Hiện tại ta đã có trọn **CI** (`build-and-test` + build thử Docker trên PR) và **bước đóng gói/phát hành artifact** của **Continuous Delivery** (push image lên GHCR khi merge `main`). Phần **deploy lên cloud (Azure) + health check sau deploy** sẽ làm ở **Tuần 11**.
+
+---
+
+### Câu 2: Vì sao không nên để secret dạng thô trực tiếp trong file workflow `.yml`? Nếu lỡ commit secret lên git rồi, chỉ xóa dòng đó và commit lại có an toàn không?
+- **Trả lời của bạn**:
+thứ 1 là do bảo mật để ra có thể bị lộ
+- **AI Góp ý**:
+  - **Điểm đúng:** Đúng lý do cốt lõi là bảo mật / rò rỉ thông tin nhạy cảm.
+  - **Trả lời đủ chiều sâu kỹ thuật (đặc biệt vế 2):**
+    1. **Tại sao nguy hiểm:** File `.yml` nằm trong Git repo → ai có quyền đọc repo (hoặc bot quét repo public trong vài giây) đều thấy; hơn nữa secret dạng thô dễ bị in thẳng ra **CI log** (trong khi `${{ secrets.XXX }}` được GitHub Actions tự động mask thành `***` trong log).
+    2. **Xóa dòng đó và commit lại có an toàn không? — KHÔNG!** Git lưu toàn bộ lịch sử (commit graph/blob); người khác chỉ cần chạy `git log -p` là đọc lại được secret ở commit cũ.
+    3. **Cách xử lý đúng chuẩn khi lỡ lộ secret:**
+       - **Bước 1 (bắt buộc ngay lập tức):** **Revoke / Rotate** (thu hồi và tạo mới) key/token/password đó ngay. Coi như nó đã bị lộ vĩnh viễn.
+       - **Bước 2:** Chuyển sang lưu ở **GitHub Secrets / Environment Secrets** (hoặc Azure Key Vault). Nếu cần dọn lịch sử Git, phải rewrite history (`git filter-repo`), nhưng *không bao giờ* chỉ rewrite history mà quên rotate key.
+
+---
+
+### Câu 3: Trong CI, khi nào nên dùng cache (NuGet, Docker layer), và khi nào cache lại gây ra lỗi khó hiểu?
+- **Trả lời của bạn**:
+nên dùng cache để tránh build lại repo có thể lỗi gì ta
+- **AI Góp ý**:
+  - **Điểm đúng:** Dùng cache để tránh tải lại dependencies (NuGet) và rebuild lại các Docker layer không đổi trên ephemeral runner VM → rút ngắn thời gian chạy CI đáng kể.
+  - **Khi nào nên dùng:** Các dữ liệu **tĩnh, nặng, ít thay đổi** và gắn chặt với file định nghĩa có thể hash được (`*.csproj`, `packages.lock.json`, `package-lock.json`, Docker base layers).
+  - **4 kiểu lỗi "khó hiểu" / rủi ro do cache gây ra:**
+    1. **Stale cache (Cache cũ bị dính):** Đặt `key` sai (không hash file lock/csproj hoặc dùng key cố định) → nâng cấp version package nhưng CI vẫn lôi bản cũ trong cache ra dùng → *"local chạy đúng, CI lỗi lạ"*.
+    2. **Cache poisoning (Đầu độc cache):** Nếu cho phép PR từ nhánh chưa tin cậy ghi đè vào cùng cache scope của nhánh `main`, attacker có thể nhét file độc vào cache. (GitHub Actions giảm thiểu bằng cách cô lập cache theo branch: PR đọc được cache từ `main`, nhưng không ghi đè ngược lên `main`).
+    3. **Tốn thời gian hơn cả không cache:** Cache những thứ quá to (nhiều GB) nhưng đổi liên tục → thời gian nén + upload/download cache còn lâu hơn tải trực tiếp.
+    4. **Quá hạn mức / Eviction:** GitHub Actions giới hạn tổng dung lượng cache (mặc định 10 GB/repo); nếu dùng `cache-to: type=gha,mode=max` liên tục trên nhiều nhánh PR mà không kiểm soát, cache mới sẽ đẩy bay cache NuGet của `main`.
