@@ -7,14 +7,16 @@ public sealed record ProcessBankTransactionCommand(
     string GatewayTransactionId,
     decimal Amount,
     string TransferContent,
-    DateTimeOffset TransactionDate);
+    DateTimeOffset TransactionDate,
+    string? ReferenceCode = null);
 
 public enum ProcessTransactionStatus
 {
     Matched,
     OrderCodeNotFound,
     OrderNotFound,
-    Rejected
+    Rejected,
+    Duplicate
 }
 
 public sealed record ProcessBankTransactionResult(

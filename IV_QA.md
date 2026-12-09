@@ -142,3 +142,39 @@ Thứ nhất không gọi thẳng ở domain mà phải ở tầng service.
   - **2 sự cố hệ thống thật cần chỉ rõ khi review PR:**
     1. **Gọi cứng `DateTime.UtcNow` trong Domain:** Khách chuyển tiền trước hạn nhưng webhook SePay đến trễ vài giây (hoặc Reconciler chạy bù) → hệ thống **báo oan đơn hết hạn** dù khách trả đúng hạn! Ngoài ra còn gây **Flaky Test** vì không test được mốc biên `paidAt == ExpiresAt`.
     2. **Đảo `Expired` lên trước `AlreadyPaid`:** Đơn đã `Paid` đúng hạn, sau giờ hết hạn webhook bị gửi lặp (retry) lần 2 → hệ thống thấy `paidAt > ExpiresAt` liền **ghi đè đơn đã thanh toán thành `Expired`**, làm hỏng dữ liệu tài chính.
+
+
+---
+
+## Tuần 5: Integration Test với Testcontainers
+
+### Câu 1: Vì sao EF Core In-Memory provider dễ cho kết quả "xanh giả" so với chạy Testcontainers SQL Server thật?
+- **Trả lời của bạn**:
+Xanh giả là do nó chỉ giả lập trên Ram k có chạy thử trên sql thật còn test Container chạy thật có thể phất hiện lỗi
+- **AI Góp ý**:
+  - **Điểm đúng:** Nắm đúng bản chất In-Memory chỉ giả lập trong RAM nên bỏ sót lỗi của SQL engine thật.
+  - **Nêu cụ thể 3 điểm khác biệt thực tế trong PayFlow để ăn điểm Senior:**
+    1. **Không enforce `UNIQUE CONSTRAINT` / Foreign Key:** In-Memory không chặn 2 `BankTransaction` trùng `GatewayTransactionId` khi 2 webhook bắn song song (`Task.WhenAll`), trong khi SQL Server thật ném lỗi `2601/2627` giúp ta kiểm chứng được nhánh bắt `DuplicateGatewayTransactionException`.
+    2. **Không dịch LINQ sang T-SQL:** Các biểu thức C# như `string.Equals(..., StringComparison.OrdinalIgnoreCase)` chạy mượt bằng LINQ-to-Objects trên In-Memory nhưng nổ `InvalidOperationException` lúc runtime trên SQL Server.
+    3. **Không có Transaction / Isolation Level / `RowVersion` thật:** Mọi lỗi race condition, deadlock hoặc rollback nửa vời đều bị che giấu hoàn toàn trên In-Memory.
+
+---
+
+### Câu 2: Khi nhiều Integration Test dùng chung 1 container SQL Server (qua `ICollectionFixture`), bạn làm thế nào để các test không phụ thuộc thứ tự và không làm nhiễu dữ liệu của nhau?
+- **Trả lời của bạn**:
+Dùng test polution mỗi 1 test nên là 1 data khác nhau
+- **AI Góp ý**:
+  - **Điểm đúng:** Đúng giải pháp **cô lập dữ liệu (data isolation)** — mỗi test tự tạo dữ liệu riêng (`TenantId`, `OrderCode`, `GatewayTransactionId` sinh mới bằng `Guid`/random) để không đụng nhau.
+  - **Chỉnh nhẹ thuật ngữ & bổ sung:** *Test pollution* là **tên của lỗi** (test này làm bẩn dữ liệu của test kia), còn giải pháp để **chống** test pollution gồm 2 cách:
+    1. **Per-test unique data + scoped assertion (PayFlow đang dùng):** Mỗi test sinh `Guid` riêng và khi assert chỉ lọc đúng theo key của test đó (`CountAsync(x => x.GatewayTransactionId == gatewayTxId)`), tuyệt đối không `COUNT(*)` toàn bảng.
+    2. **Reset DB giữa các test (vd dùng thư viện Respawn):** Phù hợp khi test các truy vấn thống kê/báo cáo cần biết chính xác toàn bộ bảng.
+
+---
+
+### Câu 3: Trong bài phá hệ thống SQL Server mất kết nối giữa request webhook, vì sao API bắt buộc phải trả `5xx` thay vì nuốt lỗi trả `200 OK`, và chuyện gì xảy ra nếu SePay gọi lại (retry) sau khi DB hồi phục?
+- **Trả lời của bạn**:
+Tại vì mất kết nối là lỗi thì nên trả 5xx sau khi phục hồi thì oigj lại trả lời 300
+- **AI Góp ý**:
+  - **Điểm đúng:** Hiểu đúng khi DB lỗi phải trả `5xx` (`500 Internal Server Error`) để báo hiệu xử lý thất bại.
+  - **Chỉnh nhẹ mã HTTP & chốt luồng retry:** Khi DB hồi phục và SePay gọi lại (retry), API xử lý thành công sẽ trả **`200 OK`** (không phải `300` — nhóm `3xx` là Redirect).
+  - **Lý do nghiệp vụ sống còn:** Cổng thanh toán (SePay) coi `2xx` là *"bạn đã nhận và lưu tiền an toàn, tôi ngừng retry"*. Nếu API nuốt lỗi DB rồi trả `200 OK`, giao dịch đó sẽ **biến mất vĩnh viễn** (khách đã mất tiền mà đơn không được duyệt). Trả `500` buộc SePay retry sau vài phút; và nhờ thiết kế **Idempotent** (`UNIQUE GatewayTransactionId`), nếu lỡ có lần nào đã commit trước khi rớt mạng, lần retry sau vẫn trả `200 OK` (`Duplicate`) mà không cộng tiền 2 lần.
