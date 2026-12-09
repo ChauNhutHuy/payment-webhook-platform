@@ -27,6 +27,9 @@ public sealed class PayFlowDbContext(DbContextOptions<PayFlowDbContext> options)
 
             entity.HasIndex(x => new { x.TenantId, x.Code })
                 .IsUnique();
+
+            entity.Property(x => x.RowVersion)
+                .IsRowVersion();
         });
 
         modelBuilder.Entity<BankTransaction>(entity =>

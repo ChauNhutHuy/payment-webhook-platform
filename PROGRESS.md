@@ -1,6 +1,6 @@
 # Tiến độ học tập PayFlow
 
-## Tuần hiện tại: Tuần 6 — EF Core sâu và tối ưu SQL (Vừa hoàn thành Tuần 5)
+## Tuần hiện tại: Tuần 6 — EF Core sâu và tối ưu SQL (Đang làm Chặng 6A)
 
 ## Checklist Tuần 0
 - [ ] Xác định bài toán thực tế & ngành mục tiêu (ghi chép vào `docs/discovery.md`). *(Đã chọn: Sân cầu lông; hiện `docs/discovery.md` đang là bản mẫu Digital Goods từ remote)*
@@ -51,6 +51,14 @@
 - [x] Bài phá hệ thống: mất kết nối SQL Server → trả `500` (không false-ack `200`), sai/thiếu API key (`401`), sai định dạng JSON & thiếu trường (`400`).
 - [x] Chốt 3 câu hỏi phỏng vấn Tuần 5 trong `IV_QA.md` và ghi note vào `NOTES/week-05-integration-testing.md`.
 
+## Checklist Tuần 6
+- [x] Cài `Microsoft.EntityFrameworkCore.Design` (`10.0.6`) + local tool `dotnet-ef` (`10.0.6`), tạo EF Core Migration `InitialCreate` (đủ 3 index: `GatewayTransactionId` UNIQUE, `(TenantId, Code)` UNIQUE, `(TenantId, TransactionDate)`), chuyển `PayFlowWebApplicationFactory` từ `EnsureCreatedAsync()` sang `MigrateAsync()`.
+- [x] Thêm Concurrency Token `RowVersion` (`byte[]`, `.IsRowVersion()` → SQL `rowversion`) vào `Order` & `PayFlowDbContext`.
+- [ ] Chạy Integration Test kiểm chứng Migration + bài phá hệ thống Lost Update (2 webhook khác `GatewayTransactionId` bắn song song vào cùng 1 đơn) và thêm cơ chế retry `DbUpdateConcurrencyException`.
+- [ ] Báo cáo doanh thu theo ngày/tháng: viết bằng EF Core rồi viết lại bằng Dapper, so sánh.
+- [ ] Seed 100.000+ giao dịch, tạo & bắt N+1 bằng SQL log, tìm ít nhất 2 query chậm, đo trước/sau (ms, số query, execution plan) và ghi bảng số liệu vào `README.md`.
+- [ ] Chốt 3 câu hỏi phỏng vấn Tuần 6 vào `IV_QA.md` và hoàn thiện `NOTES/week-06-efcore-and-sql-optimization.md`.
+
 ## Chỗ chưa hiểu (hỏi lại buổi sau)
 *(Chưa có)*
 
@@ -62,3 +70,4 @@
 - **07/12/2026**: Buổi 3 — Hoàn thành Tuần 3 (Git Flow & CI/CD với GitHub Actions): ôn tập & chốt bản chất Docker Compose/Kafka; chạy & verify `.github/workflows/ci.yml` (Cache NuGet hit ~38s, build & push Docker image lên GHCR); bật Branch Protection Ruleset `protect-main`; thực hiện bài phá hệ thống CI (`GH013` chặn push thẳng `main`, fail unit test, hỏng `Dockerfile`); gắn Badge CI vào `README.md` và lưu ghi chú vào `NOTES/week-03-gitflow-and-cicd.md`.
 - **07/12/2026**: Buổi 4 — Hoàn thành Tuần 4 (Unit Test & Kiến trúc dễ kiểm thử): nắm rõ Rich Domain Model, Functional Core / Imperative Shell, Code Coverage vs Mutation Testing, ranh giới Mocking (`NSubstitute` + `Shouldly`), và bẫy `DateTime.UtcNow` / thứ tự State Machine trong thanh toán; dựng 22 Unit Test (`Domain` 84.9%, `Application` 80.9%), tích hợp Coverlet + hardening `permissions` vào CI, lưu Q&A vào `IV_QA.md` và ghi chú vào `NOTES/week-04-unit-testing.md`.
 - **09/12/2026**: Buổi 5 — Hoàn thành Tuần 5 (Integration Test với `WebApplicationFactory` & Testcontainers): dựng `BankTransaction`, `PayFlowDbContext` (`UNIQUE INDEX` trên `GatewayTransactionId`), `MongoRawWebhookStore` (lọc bỏ secret header), `RedisWebhookMarkerStore`, `KafkaRetryRouter`, và `POST /api/webhooks/sepay`; viết 11 Integration Test chạy trên 4 Testcontainers thật (SQL Server 2022, MongoDB 7, Redis 7, Kafka 7.6.0) gồm idempotency tuần tự & song song (`Task.WhenAll`), luồng Kafka Retry → DLT, và Chaos test mất kết nối DB (tổng 35/35 tests xanh); lưu Q&A vào `IV_QA.md` và ghi chú vào `NOTES/week-05-integration-testing.md`.
+- **09/12/2026 (Chiều)**: Buổi 6A (Phần 1) — Bắt đầu Tuần 6 (nhánh `feature/week6-efcore-sql`): học sâu SQL Server `READ COMMITTED` locking (`S` lock nhả ngay sau khi đọc vs `X` lock giữ tới hết transaction, RCSI), lỗi Lost Update khi 2 webhook khác `GatewayTransactionId` cùng cập nhật 1 `Order`, cơ chế EF Core Change Tracking + `RowVersion` (`IsRowVersion()`) & `DbUpdateConcurrencyException` (`rows affected = 0` → rollback), và EF Core Migrations vs `EnsureCreatedAsync()`. Đã thêm `Order.RowVersion`, cài `dotnet-ef` `10.0.6`, sinh migration `InitialCreate`, chuyển test sang `MigrateAsync()`. Tối làm tiếp: chạy test Lost Update + retry concurrency, rồi sang Chặng 6B (N+1, 100k+ seed, Execution Plan, Dapper).
