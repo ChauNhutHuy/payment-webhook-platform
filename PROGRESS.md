@@ -1,6 +1,6 @@
 # Tiến độ học tập PayFlow
 
-## Tuần hiện tại: Tuần 5 — Integration test với Testcontainers (Vừa hoàn thành Tuần 4)
+## Tuần hiện tại: Tuần 6 — EF Core sâu và tối ưu SQL (Vừa hoàn thành Tuần 5)
 
 ## Checklist Tuần 0
 - [ ] Xác định bài toán thực tế & ngành mục tiêu (ghi chép vào `docs/discovery.md`). *(Đã chọn: Sân cầu lông; hiện `docs/discovery.md` đang là bản mẫu Digital Goods từ remote)*
@@ -42,6 +42,15 @@
 - [x] Coverlet đo coverage (`Domain` 84.9%, `Application` 80.9%), tích hợp `--collect:"XPlat Code Coverage"` và siết `permissions: contents: read` trong CI.
 - [x] Chốt 3 câu hỏi phỏng vấn Tuần 4 trong `IV_QA.md` và ghi note vào `NOTES/week-04-unit-testing.md`.
 
+## Checklist Tuần 5
+- [x] `WebApplicationFactory<Program>` chạy API thật trong bộ nhớ (`builder.UseSetting` + `ICollectionFixture` + `IAsyncLifetime`).
+- [x] Testcontainers thật cho cả 4 hệ thống: SQL Server 2022, MongoDB 7 (`raw_webhooks`, lọc bỏ secret header), Redis 7 (`webhook:processed:*`), Kafka 7.6.0.
+- [x] Integration test webhook hợp lệ (cập nhật `Order` + tạo `BankTransaction` + lưu MongoDB + ghi Redis marker).
+- [x] Integration test idempotency: gửi trùng webhook 2 lần tuần tự và song song (`Task.WhenAll`) → chỉ tạo đúng 1 `BankTransaction` nhờ `UNIQUE INDEX` SQL Server (`2601`/`2627`).
+- [x] Integration test Kafka: produce/consume `payment.confirmed` + luồng lỗi `notification.requested` → `notification.retry.1` → `notification.dlt` kèm header `x-retry-count` / `x-last-error`.
+- [x] Bài phá hệ thống: mất kết nối SQL Server → trả `500` (không false-ack `200`), sai/thiếu API key (`401`), sai định dạng JSON & thiếu trường (`400`).
+- [x] Chốt 3 câu hỏi phỏng vấn Tuần 5 trong `IV_QA.md` và ghi note vào `NOTES/week-05-integration-testing.md`.
+
 ## Chỗ chưa hiểu (hỏi lại buổi sau)
 *(Chưa có)*
 
@@ -52,3 +61,4 @@
 - **06/12/2026**: Buổi 2B — Hoàn thành Tuần 2: hiểu sâu hành trình 1 message trong Kafka (Producer hash/batch/acks/idempotence, Broker append-only log/ISR/Page Cache, Consumer Group/Offset/Rebalance/session.timeout.ms); thêm Kafka KRaft + Kafka UI vào `docker-compose.yml`; code `labs/KafkaLab` (`Confluent.Kafka`) và chạy đủ bài phá hệ thống + benchmark 1 triệu message (`1P` 34k msg/s p99 4.8s → `3P` 40.5k msg/s p99 489ms → tuned 63.6k msg/s p50 6ms); chốt 6 câu hỏi phỏng vấn Tuần 0 & Tuần 2 trong `INTERVIEW_QA.md` và lưu ghi chú vào `NOTES/week-02-compose-and-kafka.md`.
 - **07/12/2026**: Buổi 3 — Hoàn thành Tuần 3 (Git Flow & CI/CD với GitHub Actions): ôn tập & chốt bản chất Docker Compose/Kafka; chạy & verify `.github/workflows/ci.yml` (Cache NuGet hit ~38s, build & push Docker image lên GHCR); bật Branch Protection Ruleset `protect-main`; thực hiện bài phá hệ thống CI (`GH013` chặn push thẳng `main`, fail unit test, hỏng `Dockerfile`); gắn Badge CI vào `README.md` và lưu ghi chú vào `NOTES/week-03-gitflow-and-cicd.md`.
 - **07/12/2026**: Buổi 4 — Hoàn thành Tuần 4 (Unit Test & Kiến trúc dễ kiểm thử): nắm rõ Rich Domain Model, Functional Core / Imperative Shell, Code Coverage vs Mutation Testing, ranh giới Mocking (`NSubstitute` + `Shouldly`), và bẫy `DateTime.UtcNow` / thứ tự State Machine trong thanh toán; dựng 22 Unit Test (`Domain` 84.9%, `Application` 80.9%), tích hợp Coverlet + hardening `permissions` vào CI, lưu Q&A vào `IV_QA.md` và ghi chú vào `NOTES/week-04-unit-testing.md`.
+- **09/12/2026**: Buổi 5 — Hoàn thành Tuần 5 (Integration Test với `WebApplicationFactory` & Testcontainers): dựng `BankTransaction`, `PayFlowDbContext` (`UNIQUE INDEX` trên `GatewayTransactionId`), `MongoRawWebhookStore` (lọc bỏ secret header), `RedisWebhookMarkerStore`, `KafkaRetryRouter`, và `POST /api/webhooks/sepay`; viết 11 Integration Test chạy trên 4 Testcontainers thật (SQL Server 2022, MongoDB 7, Redis 7, Kafka 7.6.0) gồm idempotency tuần tự & song song (`Task.WhenAll`), luồng Kafka Retry → DLT, và Chaos test mất kết nối DB (tổng 35/35 tests xanh); lưu Q&A vào `IV_QA.md` và ghi chú vào `NOTES/week-05-integration-testing.md`.
