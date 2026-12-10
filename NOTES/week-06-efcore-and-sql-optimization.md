@@ -43,13 +43,45 @@
 - `EnsureCreatedAsync()` chỉ tạo DB mới nếu trống, không tiến hóa schema được và không tương thích `__EFMigrationsHistory` → không dùng cho Production.
 - Dùng `dotnet ef migrations add` + `MigrateAsync()` (hoặc xuất SQL script cho DBA) để quản lý version schema rõ ràng.
 
+### 6. Bài phá hệ thống Lost Update & 2 cái bẫy Change Tracker khi Retry
+- **Kịch bản test (`SePayWebhookTests.PostWebhook_MultiplePartialPaymentsSentConcurrently_AccumulatesAllWithoutLostUpdate`):**
+  - Tạo 1 `Order` giá `250_000m`, bắn song song **5 webhook khác `GatewayTransactionId`** (`5 x 50_000m`) bằng `Task.WhenAll`.
+  - **Trước khi thêm retry:** 1 request về đích trước (`200 OK`, tăng `RowVersion`), **4 request còn lại nổ `DbUpdateConcurrencyException`** (`expected to affect 1 row(s), but actually affected 0 row(s)`) → trả `500 InternalServerError`. `RowVersion` đã chặn đứng Lost Update thành công!
+- **2 cái bẫy nếu retry trên cùng `DbContext` mà KHÔNG gọi `dbContext.ChangeTracker.Clear()`:**
+  1. **Stale Entity (Identity Map):** `GetByCodeAsync()` gọi lại SQL nhưng EF Core thấy `Order(Id)` đã có trong RAM → vứt kết quả mới từ DB, trả lại đúng object `Order` bẩn cũ (`PaidAmount` cộng dồn sai + `RowVersion` cũ → retry tiếp vẫn nổ).
+  2. **Duplicate `Added` Entity:** `BankTransaction` của lần thử 1 vẫn ở trạng thái `Added` trong Change Tracker → lần thử 2 thêm 1 `BankTransaction` nữa → `SaveChangesAsync()` bắn 2 câu `INSERT` trùng `GatewayTransactionId` → nổ `UNIQUE INDEX`.
+- **Cách xử lý chuẩn Clean Architecture:**
+  - `OrderConcurrencyConflictException` (tầng `Application`): bọc lỗi với `OrderId` và thông báo rõ `RowVersion mismatch`.
+  - `EfOrderRepository.SaveChangesAsync` (tầng `Infrastructure`): bắt `DbUpdateConcurrencyException` (đặt **trước** `DbUpdateException`), lấy `OrderId`, gọi **`dbContext.ChangeTracker.Clear()`**, rồi ném `OrderConcurrencyConflictException`.
+  - `ProcessBankTransactionHandler`: vòng lặp `MaxConcurrencyRetries = 6`, delay jitter ngắn (`10–40ms`) + structured log `LogWarning` mỗi lần retry (`OrderId`, `GatewayTxId`, `attempt/maxRetries`, `delayMs`), `LogError` và rethrow nếu hết lượt retry.
+- **Kết quả thực nghiệm (đọc từ log SQL thật):**
+  - Vòng 1: 1 request thắng, 4 request retry (`attempt 1/6`).
+  - Vòng 2: 1 thắng, 3 retry (`attempt 2/6`) → Vòng 3: 1 thắng, 2 retry → Vòng 4: 1 thắng, 1 retry (`attempt 4/6`) → Vòng 5: request cuối cùng thắng (`PaidAmount = 250_000m`, `Status = Paid`).
+  - Tổng: **5/5 trả `200 OK`**, đủ 5 `BankTransactions`, **0 Lost Update**.
+  - *Bài học:* Với $N$ request đụng cùng 1 dòng một lúc, Optimistic retry tốn tối đa $O(N^2)$ lần thử (retry storm nếu contention cực cao → lúc đó phải chuyển sang Pessimistic Lock `WITH (UPDLOCK, ROWLOCK)`).
+- **Mẹo soi SQL EF Core khi test:** `dotnet test ... --logger "console;verbosity=detailed"` (có thể pipe `| Tee-Object -FilePath test.log` để xuất file đọc).
+
 ---
 
-## Việc làm tiếp buổi tối (Chặng 6A tiếp + Chặng 6B)
-1. Chạy `dotnet test tests/PayFlow.IntegrationTests` kiểm chứng Migration `InitialCreate` chạy xanh trên SQL Server Testcontainer.
-2. Viết Integration Test **bài phá hệ thống Lost Update** (2 webhook `TX-1` 100k + `TX-2` 150k bắn `Task.WhenAll` vào cùng 1 đơn `250k`) → quan sát `DbUpdateConcurrencyException` → thêm cơ chế retry concurrency.
-3. Chặng 6B:
-   - N+1 Query (tạo cố tình & bắt bằng SQL log).
-   - Seed 100.000+ giao dịch, phân tích B-Tree Index, Execution Plan, `OFFSET` vs Keyset Pagination.
-   - Báo cáo doanh thu theo ngày/tháng: EF Core vs Dapper, ghi bảng benchmark trước/sau vào `README.md`.
-   - Chốt 3 câu hỏi phỏng vấn Tuần 6 vào `IV_QA.md`.
+## Phần 2 (Chặng 6B — Lý thuyết cốt lõi & Việc làm tiếp buổi sau)
+
+### Lý thuyết đã nắm sơ bộ (sẽ thực hành & đo số liệu thật ở buổi sau)
+1. **N+1 Query:** 1 câu lấy `N` bản ghi cha + vòng lặp bắn `N` câu lấy bản ghi con = `N + 1` round-trip. Bắt bằng log `Executed DbCommand`, sửa bằng **Projection (`.Select(...)`) + `.AsNoTracking()`** hoặc `.Include()` (+ `.AsSplitQuery()` tránh Cartesian Explosion).
+2. **B-Tree Index & Execution Plan (SQL Server 8KB Page):**
+   - `Clustered Index` (PK, 1 cái/bảng, Leaf chứa cả dòng) vs `Non-Clustered Index` (Leaf chứa key + con trỏ về Clustered).
+   - **Index Seek** ($O(\log N)$) vs **Index/Table Scan** ($O(N)$).
+   - **Key Lookup:** Non-Clustered Index thiếu cột cần `SELECT`/`WHERE` → phải quay về Clustered Index tra từng dòng → xử lý bằng **Covering Index (`INCLUDE (...)`)**.
+   - **Leftmost Prefix:** Index `(TenantId, TransactionDate)` không Seek được nếu chỉ lọc `TransactionDate`.
+   - **Đánh đổi:** Tăng tốc đọc, làm chậm ghi (`INSERT`/`UPDATE`/`DELETE`, Page Split), tốn RAM Buffer Pool & đĩa.
+3. **`OFFSET` lớn vs Keyset Pagination:** `OFFSET 90000 FETCH NEXT 50` vẫn phải quét & bỏ 90.000 dòng ($O(\text{offset})$); Keyset dùng cursor `(lastDate, lastId)` để Index Seek ($O(\log N)$), đổi lại không nhảy thẳng trang bất kỳ.
+4. **EF Core vs Dapper:** EF Core cho luồng Ghi (Change Tracking, `RowVersion`, Migrations); Dapper cho luồng Đọc/Báo cáo nặng (map thẳng `SqlDataReader` → DTO, không Change Tracker).
+
+### Việc làm tiếp buổi sau (Chặng 6B thực hành)
+1. Trả lời câu kiểm tra nhanh về Covering Index cho báo cáo doanh thu `BankTransactions`.
+2. Seed **100.000+ giao dịch** bằng `SqlBulkCopy` trên SQL Server Testcontainer/Docker.
+3. **Bài phá hệ thống N+1:** Tạo N+1 cố tình → bắt bằng SQL log (101 queries) → sửa bằng Projection (1 query) → đo ms & số query.
+4. **Benchmark trước/sau (ms, số query, logical reads / Execution Plan):**
+   - `OFFSET 90000` vs Keyset Pagination.
+   - Báo cáo doanh thu theo ngày/tháng: EF Core vs Dapper (+ Covering Index `(TenantId, TransactionDate) INCLUDE (Amount, Status)`).
+   - Ghi bảng số liệu trước/sau vào `README.md`.
+5. Chốt **3 câu hỏi phỏng vấn Tuần 6** vào `IV_QA.md` và merge PR Tuần 6.

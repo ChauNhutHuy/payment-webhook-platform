@@ -240,4 +240,37 @@ public sealed class SePayWebhookTests(PayFlowWebApplicationFactory factory)
 
         return _client.SendAsync(request);
     }
+    [Fact]
+    public async Task PostWebhook_MultiplePartialPaymentsSentConcurrently_AccumulatesAllWithoutLostUpdate()
+    {
+        // Given
+        var tenantId = Guid.NewGuid();
+        var orderCode = $"PF{Random.Shared.Next(100000, 999999)}";
+        var now = DateTimeOffset.UtcNow;
+        var order = new Order(tenantId, orderCode, 250_000m, now, TimeSpan.FromMinutes(15));
+        await SeedOrderAsync(order);
+        var payloads = Enumerable.Range(1, 5)
+            .Select(i => new SePayWebhookRequest(
+                tenantId,
+                $"SEPAY-CONC-{i}-{Guid.NewGuid():N}",
+                50_000m,
+                $"CHUYEN KHOAN LAN {i} {orderCode}",
+                now.AddMinutes(i)))
+            .ToArray();
+        // When
+        var responses = await Task.WhenAll(payloads.Select(p => PostWebhookAsync(p)));
+        // Then
+        responses.Select(r => r.StatusCode).ShouldAllBe(code => code == HttpStatusCode.OK);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PayFlowDbContext>();
+        var txCount = await db.BankTransactions.AsNoTracking()
+            .CountAsync(x => x.MatchedOrderId == order.Id);
+
+        txCount.ShouldBe(5);
+
+        var persistedOrder = await db.Orders.AsNoTracking()
+            .SingleAsync(x => x.Id == order.Id);
+        persistedOrder.PaidAmount.ShouldBe(250_000m);
+        persistedOrder.Status.ShouldBe(OrderStatus.Paid);
+    }
 }
