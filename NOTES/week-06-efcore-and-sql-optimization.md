@@ -1,4 +1,4 @@
-# Tuần 6 — EF Core sâu và tối ưu SQL (Đang cập nhật)
+# Tuần 6 — EF Core sâu và tối ưu SQL (Hoàn thành)
 
 ## Phần 1 (Chặng 6A): Change Tracking, Isolation Level, Concurrency (`RowVersion`) & Migrations
 
@@ -63,25 +63,27 @@
 
 ---
 
-## Phần 2 (Chặng 6B — Lý thuyết cốt lõi & Việc làm tiếp buổi sau)
+## Phần 2 (Chặng 6B): SARGable, N+1, `AsSplitQuery`, Index/Covering Index, Pagination & EF Core vs Dapper
 
-### Lý thuyết đã nắm sơ bộ (sẽ thực hành & đo số liệu thật ở buổi sau)
-1. **N+1 Query:** 1 câu lấy `N` bản ghi cha + vòng lặp bắn `N` câu lấy bản ghi con = `N + 1` round-trip. Bắt bằng log `Executed DbCommand`, sửa bằng **Projection (`.Select(...)`) + `.AsNoTracking()`** hoặc `.Include()` (+ `.AsSplitQuery()` tránh Cartesian Explosion).
-2. **B-Tree Index & Execution Plan (SQL Server 8KB Page):**
+1. **SARGable & B-Tree Index:**
+   - Không bọc hàm lên cột trong `WHERE` (`YEAR(TransactionDate) = 2026` → non-SARGable, mất Index Seek, sai Cardinality Estimation).
+   - Luôn chuyển phép tính sang tham số bằng **half-open range**: `TransactionDate >= @From AND TransactionDate < @To`.
+2. **N+1 Query & Chống trộn log khi nhiều API chạy song song:**
+   - N+1 là `1 + N` round-trip DB; `EXPLAIN` từng câu lẻ không thấy vì mỗi câu con rất nhanh.
+   - ASP.NET Core gắn mỗi request 1 `TraceId` qua **`AsyncLocal<T>`** trong `ExecutionContext` (tự flow qua `await` sang thread khác) → lọc SQL log (`Executed DbCommand`) theo `TraceId` hoặc xem **OpenTelemetry Waterfall** để thấy ngay cầu thang `N + 1` span.
+   - Sửa bằng **Projection `.Select(...)` + `.AsNoTracking()`** (ưu tiên 1 cho query đọc).
+3. **Cartesian Explosion & `.AsSplitQuery()`:**
+   - `.Include()` nhiều collection con sinh `LEFT JOIN` nhân chéo $M \times N$ dòng lặp lại dữ liệu cha.
+   - `.AsSplitQuery()` tách thành $1 + k$ câu `SELECT` độc lập (không phải N+1), rồi EF Core ghép (`fix-up`) trong RAM.
+   - *Đánh đổi:* Không atomic snapshot giữa các câu (nếu không bọc `SNAPSHOT`/`REPEATABLE READ`), tăng nhẹ round-trip, bắt buộc có `OrderBy` duy nhất khi phân trang.
+4. **B-Tree Index, Key Lookup & Covering Index (`INCLUDE`):**
    - `Clustered Index` (PK, 1 cái/bảng, Leaf chứa cả dòng) vs `Non-Clustered Index` (Leaf chứa key + con trỏ về Clustered).
-   - **Index Seek** ($O(\log N)$) vs **Index/Table Scan** ($O(N)$).
-   - **Key Lookup:** Non-Clustered Index thiếu cột cần `SELECT`/`WHERE` → phải quay về Clustered Index tra từng dòng → xử lý bằng **Covering Index (`INCLUDE (...)`)**.
-   - **Leftmost Prefix:** Index `(TenantId, TransactionDate)` không Seek được nếu chỉ lọc `TransactionDate`.
+   - **Key Lookup:** Non-Clustered Index thiếu cột cần `SELECT`/`WHERE` → phải quay về Clustered Index tra từng dòng.
+   - **Covering Index:** `(TenantId, TransactionDate) INCLUDE (Amount, Status)` — cột `INCLUDE` chỉ lưu ở Leaf pages → Index Seek & `SUM(Amount)` trực tiếp với **0 Key Lookup**.
    - **Đánh đổi:** Tăng tốc đọc, làm chậm ghi (`INSERT`/`UPDATE`/`DELETE`, Page Split), tốn RAM Buffer Pool & đĩa.
-3. **`OFFSET` lớn vs Keyset Pagination:** `OFFSET 90000 FETCH NEXT 50` vẫn phải quét & bỏ 90.000 dòng ($O(\text{offset})$); Keyset dùng cursor `(lastDate, lastId)` để Index Seek ($O(\log N)$), đổi lại không nhảy thẳng trang bất kỳ.
-4. **EF Core vs Dapper:** EF Core cho luồng Ghi (Change Tracking, `RowVersion`, Migrations); Dapper cho luồng Đọc/Báo cáo nặng (map thẳng `SqlDataReader` → DTO, không Change Tracker).
-
-### Việc làm tiếp buổi sau (Chặng 6B thực hành)
-1. Trả lời câu kiểm tra nhanh về Covering Index cho báo cáo doanh thu `BankTransactions`.
-2. Seed **100.000+ giao dịch** bằng `SqlBulkCopy` trên SQL Server Testcontainer/Docker.
-3. **Bài phá hệ thống N+1:** Tạo N+1 cố tình → bắt bằng SQL log (101 queries) → sửa bằng Projection (1 query) → đo ms & số query.
-4. **Benchmark trước/sau (ms, số query, logical reads / Execution Plan):**
-   - `OFFSET 90000` vs Keyset Pagination.
-   - Báo cáo doanh thu theo ngày/tháng: EF Core vs Dapper (+ Covering Index `(TenantId, TransactionDate) INCLUDE (Amount, Status)`).
-   - Ghi bảng số liệu trước/sau vào `README.md`.
-5. Chốt **3 câu hỏi phỏng vấn Tuần 6** vào `IV_QA.md` và merge PR Tuần 6.
+5. **`OFFSET` lớn vs Keyset Pagination:**
+   - `OFFSET 90000 FETCH NEXT 50` vẫn phải quét & bỏ 90.000 dòng ($O(\text{offset})$) và dễ lặp/mất dòng khi có `INSERT` mới.
+   - Keyset dùng cursor `(lastDate, lastId)` + `ORDER BY TransactionDate DESC, Id DESC` để Index Seek ($O(\log N)$); đánh đổi là UI không random jump trang bất kỳ được (chỉ Next/Prev hoặc Infinite Scroll).
+6. **EF Core vs Dapper trong PayFlow:**
+   - **EF Core** cho luồng Ghi (Change Tracking, `RowVersion`, Migrations) — đã implement `EfRevenueReportService`.
+   - **Dapper** cho luồng Đọc/Báo cáo nặng (map thẳng `SqlDataReader` → DTO qua `IL Emit`, không `ChangeTracker`, toàn quyền viết SQL tối ưu) — đã implement `DapperRevenueReportService`.
