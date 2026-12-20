@@ -13,6 +13,7 @@ public class Order
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset? PaidAt { get; private set; }
+    public byte[] RowVersion { get; private set; } = [];
 
     // Needed by EF Core later (Week 6)
     private Order() { }

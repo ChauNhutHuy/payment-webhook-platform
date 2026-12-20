@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using PayFlow.Application.Abstractions;
 using PayFlow.Application.Exceptions;
 using PayFlow.Domain.Entities;
@@ -8,11 +9,52 @@ namespace PayFlow.Application.UseCases.ProcessBankTransaction;
 
 public sealed class ProcessBankTransactionHandler(
     IOrderRepository orderRepository,
-    IBankTransactionRepository bankTransactionRepository)
+    IBankTransactionRepository bankTransactionRepository,
+    ILogger<ProcessBankTransactionHandler>? logger = null)
 {
+    private const int MaxConcurrencyRetries = 6;
+
     public async Task<ProcessBankTransactionResult> HandleAsync(
         ProcessBankTransactionCommand command,
         CancellationToken cancellationToken = default)
+    {
+        for (var attempt = 1; attempt <= MaxConcurrencyRetries; attempt++)
+        {
+            try
+            {
+                return await HandleOnceAsync(command, cancellationToken);
+            }
+            catch (OrderConcurrencyConflictException ex) when (attempt < MaxConcurrencyRetries)
+            {
+                var delayMs = Random.Shared.Next(10, 40);
+                logger?.LogWarning(
+                    "RowVersion conflict on Order {OrderId} while processing GatewayTx {GatewayTxId} (attempt {Attempt}/{MaxRetries}). Retrying in {DelayMs}ms...",
+                    ex.OrderId,
+                    command.GatewayTransactionId,
+                    attempt,
+                    MaxConcurrencyRetries,
+                    delayMs);
+
+                await Task.Delay(delayMs, cancellationToken);
+            }
+            catch (OrderConcurrencyConflictException ex)
+            {
+                logger?.LogError(
+                    ex,
+                    "Order {OrderId} failed after {MaxRetries} concurrency retries for GatewayTx {GatewayTxId}.",
+                    ex.OrderId,
+                    MaxConcurrencyRetries,
+                    command.GatewayTransactionId);
+                throw;
+            }
+        }
+
+        throw new InvalidOperationException("Unreachable concurrency retry loop exit.");
+    }
+
+    private async Task<ProcessBankTransactionResult> HandleOnceAsync(
+        ProcessBankTransactionCommand command,
+        CancellationToken cancellationToken)
     {
         // Fast-path idempotency check before doing domain work.
         // Database UNIQUE index on GatewayTransactionId remains the ultimate source of truth under concurrency.

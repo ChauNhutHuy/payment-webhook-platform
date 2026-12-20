@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PayFlow.Infrastructure.Persistence;
 using Testcontainers.MongoDb;
@@ -54,10 +55,10 @@ public sealed class PayFlowWebApplicationFactory : WebApplicationFactory<Program
         _mongoConnectionString = _mongoContainer.GetConnectionString();
         _redisConnectionString = _redisContainer.GetConnectionString();
 
-        // Trigger host build and create SQL Server schema once for the test collection.
+        // Trigger host build and apply EF Core migrations once for the test collection.
         using var scope = Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<PayFlowDbContext>();
-        await dbContext.Database.EnsureCreatedAsync();
+        await dbContext.Database.MigrateAsync();
     }
 
     public new async Task DisposeAsync()

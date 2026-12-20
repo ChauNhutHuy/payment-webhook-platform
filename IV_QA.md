@@ -178,3 +178,49 @@ Tại vì mất kết nối là lỗi thì nên trả 5xx sau khi phục hồi t
   - **Điểm đúng:** Hiểu đúng khi DB lỗi phải trả `5xx` (`500 Internal Server Error`) để báo hiệu xử lý thất bại.
   - **Chỉnh nhẹ mã HTTP & chốt luồng retry:** Khi DB hồi phục và SePay gọi lại (retry), API xử lý thành công sẽ trả **`200 OK`** (không phải `300` — nhóm `3xx` là Redirect).
   - **Lý do nghiệp vụ sống còn:** Cổng thanh toán (SePay) coi `2xx` là *"bạn đã nhận và lưu tiền an toàn, tôi ngừng retry"*. Nếu API nuốt lỗi DB rồi trả `200 OK`, giao dịch đó sẽ **biến mất vĩnh viễn** (khách đã mất tiền mà đơn không được duyệt). Trả `500` buộc SePay retry sau vài phút; và nhờ thiết kế **Idempotent** (`UNIQUE GatewayTransactionId`), nếu lỡ có lần nào đã commit trước khi rớt mạng, lần retry sau vẫn trả `200 OK` (`Duplicate`) mà không cộng tiền 2 lần.
+
+
+---
+
+## Tuần 6: EF Core sâu và tối ưu SQL
+
+### Câu 1: N+1 Query là gì, phát hiện thế nào (kể cả khi nhiều request chạy song song), và bẫy `.Include()` nhiều bảng con xử lý ra sao?
+- **Trả lời của bạn**:
+N + 1 query lấy dữ liệu nhiều lần trong khi đó có thể lấy 1 lần; xem thời gian phản hồi API hoặc dùng EXPLAIN kiểm tra; khi dùng Include trên bảng con sẽ gây nặng nhưng chưa biết cách xử lý và cách tách log theo từng request.
+- **AI Góp ý**:
+  - **Điểm đúng:** Đúng bản chất N+1 là bắn nhiều query lặp thay vì gộp lại; latency tăng là dấu hiệu đầu tiên.
+  - **Phát hiện N+1 & chống trộn log khi nhiều API chạy song song:** `EXPLAIN` từng câu lẻ dễ bỏ lọt vì mỗi câu con rất nhanh (<1ms), N+1 chết ở **số network round-trip** (`1 + N`). ASP.NET Core gắn mỗi request 1 `TraceId` (lưu trong `AsyncLocal<T>` của `ExecutionContext`, tự flow qua `await` sang thread mới) → lọc SQL log (`Executed DbCommand`) theo `TraceId` hoặc xem **OpenTelemetry Waterfall** (nhìn thấy cầu thang 101 span SQL nối đuôi nhau trong cùng 1 trace).
+  - **Bẫy `.Include()` nhiều collection con (Cartesian Explosion):** `LEFT JOIN` nhiều bảng con nhân chéo $M \times N$ dòng lặp lại dữ liệu bảng cha qua mạng.
+    - **Cách xử lý ưu tiên 1 (đọc API):** Dùng **Projection `.Select(...)` + `.AsNoTracking()`** sang DTO.
+    - **Cách xử lý ưu tiên 2 (load entity graph nhiều collection):** Dùng **`.AsSplitQuery()`** để tách thành $1 + k$ câu `SELECT` riêng (không phải N+1). *Đánh đổi:* mất atomic snapshot giữa các câu nếu không bọc transaction `SNAPSHOT`/`REPEATABLE READ`, tăng nhẹ round-trip, và cần `OrderBy` ổn định khi phân trang.
+
+---
+
+### Câu 2: Trong PayFlow, khi nào dùng EF Core, khi nào dùng Dapper? Vì sao Dapper nhanh hơn EF Core ở query đọc/báo cáo nặng?
+- **Trả lời của bạn**:
+Dapper dành cho xuất báo cáo / truy vấn dữ liệu lớn; N+1 là nguyên nhân gây chậm nặng nhất; EF Core chậm hơn vì còn phải biên dịch sang SQL.
+- **AI Góp ý**:
+  - **Điểm đúng:** Nhận ra N+1 mới là thủ phạm chính gây chậm, và phân vai Dapper cho báo cáo/đọc dữ liệu lớn.
+  - **Bổ sung bản chất kỹ thuật:** EF Core có **Compiled Query Cache** nên chỉ tốn công biên dịch LINQ → SQL ở lần chạy đầu. Dapper nhanh và ít tốn RAM hơn ở query đọc nặng vì:
+    1. Dùng `IL Emit` map thẳng `SqlDataReader` → DTO, **không có `ChangeTracker`** (không cấp phát `InternalEntityEntry`, không Identity Map, không Snapshot `OriginalValues` → giảm áp lực GC và tránh `DetectChanges()` $O(N)$).
+    2. Toàn quyền viết SQL tối ưu (CTE, Window Functions, `WITH (UPDLOCK, READPAST)`, `OPTION (RECOMPILE)`).
+  - **Phân vai trong PayFlow:** **EF Core** cho luồng Ghi (Change Tracking, `RowVersion`, Migrations); **Dapper** cho báo cáo doanh thu / truy vấn đọc nặng.
+
+---
+
+### Câu 3: Vì sao thêm nhiều Index làm chậm thao tác ghi, và làm sao triệt tiêu Key Lookup khi chạy báo cáo doanh thu trên `BankTransactions`?
+- **Trả lời của bạn**:
+Thêm index làm chậm ghi vì phải sắp xếp lại thứ tự dữ liệu trên cây B-Tree; còn SUM thì nghĩ lấy dữ liệu lên rồi mới SUM để tránh Key Lookup.
+- **AI Góp ý**:
+  - **Điểm đúng:** Mỗi Non-Clustered Index là một cây B-Tree riêng → mỗi `INSERT`/`UPDATE`/`DELETE` phải cập nhật toàn bộ các cây, dễ gây **Page Split** (8KB page đầy) và tốn đĩa + RAM Buffer Pool.
+  - **Chỉnh chỗ hiểu nhầm về Key Lookup:** Kéo dữ liệu từ Clustered Index về để lấy cột `Amount`, `Status` **chính là Key Lookup** (tốn Random I/O & Logical Reads).
+  - **Giải pháp chuẩn — Covering Index (`INCLUDE`):** Mở rộng index `(TenantId, TransactionDate)` thành `(TenantId, TransactionDate) INCLUDE (Amount, Status)`. Cột `INCLUDE` chỉ nằm ở **Leaf pages** (không làm phình chiều cao cây), giúp SQL Server **Index Seek** và `SUM(Amount)` ngay tại Non-Clustered Index với **0 Key Lookup**.
+
+---
+
+### Câu 4: `OFFSET 90000 FETCH NEXT 50` có vấn đề gì, Keyset Pagination giải quyết ra sao và phải đánh đổi điều gì ở UI?
+- **Trả lời của bạn**:
+Keyset nhảy cóc thẳng tới dòng cần lấy, còn OFFSET phải duyệt qua từng dòng; về UI đoán là không sắp xếp theo ORDER được.
+- **AI Góp ý**:
+  - **Điểm đúng:** `OFFSET` phải quét và đếm bỏ qua 90.000 dòng ($O(\text{offset})$); Keyset dùng cursor `(lastDate, lastId)` để B-Tree **Index Seek** ($O(\log N)$).
+  - **Chỉnh chỗ hiểu nhầm về UI:** Keyset **VẪN có `ORDER BY` bình thường** (và bắt buộc có cột tie-breaker duy nhất như `ORDER BY TransactionDate DESC, Id DESC`). **Đánh đổi thật sự về UI** là **không nhảy thẳng (random jump) tới trang bất kỳ** kiểu `[1] [2] ... [47] [50]` được, mà chỉ dùng cho **Next / Previous** hoặc **Infinite Scroll / Load More**. Bù lại, Keyset tránh được lỗi **lặp/mất dòng** khi có bản ghi mới chèn vào lúc user đang chuyển trang.
